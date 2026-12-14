@@ -1,18 +1,33 @@
-# Reel format research (proof of concept)
+# Reel format research
 
-Finds the reel format that wins for the most small creators in a niche. A hit is a reel whose comments are at least 20× the median for that format and at least 20 in total.
+Finds which Instagram reel format (talking head, skit, trend/lip-sync, listicle, voiceover and so on) wins for small creators in a niche.
 
-Plan and flowchart: https://claude.ai/artifact/5KT6YnLoaefRuvCGZEBRtt
+You give it search phrases and hashtags. It finds the top reels for them, picks creators under a follower cap, pulls every reel they posted in the last month, transcribes them, has Claude sort each reel into a format, and scores which format brings each creator the most comment hits. A **hit** is a reel whose comments are at least 20× the creator's median for that format and at least 20 in total.
 
-## Run it
+A Streamlit dashboard starts runs, shows progress and lets you re-score results without paying again. All data comes through [treg](https://treg.to); nothing else needs an API key.
+
+> Proof of concept. A full 30-creator run costs about $0.80 in treg calls plus about $0.08 of Claude, and takes about 25 minutes. A 3-creator quick test costs a few cents and takes about 2 minutes.
+
+## Quick start
 
 ```bash
-python3 run.py \
+git clone https://github.com/Rudra-0/UGC.git
+cd UGC
+./setup.sh          # Python environment, packages, checks treg and Claude
+./dashboard.sh      # then open http://localhost:8501
+```
+
+You need Python 3.10+, a signed-in [treg](https://treg.to) account with credit, and either Claude Code or an Anthropic API key. **[SETUP.md](SETUP.md)** walks through each step, and has a troubleshooting table.
+
+## Run from the terminal
+
+```bash
+.venv/bin/python run.py \
   --keywords "skincare routine india" "skincare hindi" \
   --hashtags skincareindia desiskincare
 ```
 
-Needs the `treg` CLI signed in (`treg` prints your account and balance). Format sorting uses the official Anthropic SDK when an API key or `ant auth login` profile is present. Otherwise it uses headless Claude Code (`claude -p`, Haiku) with your existing Claude Code login. Python 3.10+, standard library only (plus `anthropic` if you use the API).
+Format sorting uses the official Anthropic SDK when an API key or `ant auth login` profile is present. Otherwise it uses headless Claude Code (`claude -p`, Haiku) with your existing Claude Code login.
 
 Results go to `runs/run_<id>/`:
 
@@ -21,7 +36,7 @@ Results go to `runs/run_<id>/`:
 | `report.md` | Winning format, creators per best format, each creator's best format and hit rate |
 | `creators.csv` | Every creator checked, in search order, with why they were kept or dropped |
 | `format_scores.csv` | Each qualified creator's score in every format with 3+ reels |
-| `reels.csv` | Every scored reel with stats, audio, transcript status and format |
+| `reels.csv` | Every scored reel with stats, audio, transcript status, format and the AI's reason |
 | `summary.json` | Everything above plus cost and timing |
 
 ## Settings
@@ -60,7 +75,7 @@ SQLite at `data/igr.sqlite`. Tables use the `ig_research_` prefix planned for th
 ## Re-sort a finished run
 
 ```bash
-python3 resort.py 5     # sorts run 5's reels again and re-scores it; AI cost only, no treg calls
+.venv/bin/python resort.py 5     # sorts run 5's reels again and re-scores it; AI cost only, no treg calls
 ```
 
 Each reel keeps the AI's reason in `format_reason`. A reel with under 20 spoken words can never be `talking_head`.
@@ -68,7 +83,7 @@ Each reel keeps the AI's reason in `format_reason`. A reel with under 20 spoken 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests
+.venv/bin/python -m unittest discover -s tests
 ```
 
 ## Dashboard
@@ -81,4 +96,22 @@ python3 -m unittest discover -s tests
 - **treg key (sidebar):** optional, used for this browser session only and never written to disk or the database. Empty means the treg CLI's own login. "Check key and balance" confirms it works.
 - **Results:** pick any run; change the hit rule to re-score it from stored data, at no cost.
 
-First-time setup: `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt`
+First-time setup: `./setup.sh` (see [SETUP.md](SETUP.md)).
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `run.py` | Command-line entry point for one run |
+| `resort.py` | Sort a finished run's reels again and re-score it (AI only, no treg calls) |
+| `app.py`, `dashboard.sh` | Streamlit dashboard |
+| `setup.sh` | One-time setup and checks |
+| `igr/treg.py` | Calls the treg CLI; logs every call's cost; enforces the run's spending cap |
+| `igr/sources.py` | The Instagram endpoints used through treg |
+| `igr/pipeline.py` | The run: search, qualify creators, transcribe, sort formats, score |
+| `igr/classify.py` | Claude format sorting (API or `claude -p`) |
+| `igr/rules.py` | Song-only skip rule, talking-head speech rule, hit scoring |
+| `igr/db.py` | SQLite storage |
+| `igr/report.py` | Writes `runs/run_<id>/` |
+| `docs/plan.html` | The pipeline plan as a flowchart page (open it in a browser) |
+| `tests/` | Unit tests for the rules and scoring |

@@ -81,4 +81,4 @@ python3 -m unittest discover -s tests
 - **treg key (sidebar):** optional, used for this browser session only and never written to disk or the database. Empty means the treg CLI's own login. "Check key and balance" confirms it works.
 - **Results:** pick any run; change the hit rule to re-score it from stored data, at no cost.
 
-First-time setup: `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python streamlit pandas altair`
+First-time setup: `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt`

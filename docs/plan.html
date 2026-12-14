@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reel format research pipeline</title>
+<meta name="claude:search" content="A build plan for an Instagram reel-format research agent, drawn as a step-by-step pipeline from hashtag and keyword search to a winning reel format. Each step shows the data tool it uses, what it outputs and its share of the cost per run. It also lists the decisions made and the questions still open, like a technical spec or flowchart.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--sl:light-dark(#5b6672,#9aa5b1);--ln:light-dark(#dde2e7,#2a3138);--pn:light-dark(#f4f6f8,#171c21);--y:#ffd84a;--yi:#101418}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:800;margin:0 0 14px;letter-spacing:-.01em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;font-weight:800;margin:0 0 8px}
+h3{font-size:18px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:18px;color:var(--sl);max-width:62ch}
+.top{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end}
+.slab{background:var(--y);color:var(--yi);padding:22px 24px}
+.slab b{display:block;font-size:clamp(40px,6vw,60px);line-height:1;font-weight:800}
+.slab span{display:block;font-size:15px;margin-top:8px}
+.slab small{display:block;font-size:13px;margin-top:10px;opacity:.8}
+.flow{list-style:none;margin:28px 0 0;padding:0;position:relative}
+.flow>li{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,230px);gap:16px;position:relative;padding-bottom:18px}
+.flow>li:not(:last-child)::before{content:"";position:absolute;left:21px;top:44px;bottom:0;width:2px;background:var(--ln)}
+.n{width:44px;height:44px;border-radius:50%;border:2px solid var(--ink);display:grid;place-items:center;font-weight:800;background:var(--bg);position:relative}
+.free .n{border-color:var(--ln);color:var(--sl)}
+.hot .n{background:var(--y);color:var(--yi);border-color:var(--y)}
+.c{padding-top:8px}
+.tool{font-size:14px;color:var(--sl)}
+.tool code{font-size:13px;color:var(--ink)}
+.out{display:inline-block;margin-top:6px;font-size:14px;font-weight:700}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag{font-size:13px;border:1px solid var(--ln);padding:2px 8px;border-radius:99px;color:var(--sl)}
+.tag.loop{border-color:var(--ink);color:var(--ink)}
+.m{padding-top:10px;font-size:14px}
+.m b{font-size:20px;display:block;line-height:1.1}
+.bar{height:8px;background:var(--pn);margin-top:6px}
+.bar i{display:block;height:100%;background:var(--ink)}
+.hot .bar i{background:var(--y)}
+.bar+em{font-style:normal;font-size:13px;color:var(--sl)}
+.pn{background:var(--pn)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px 40px;margin-top:22px}
+.d h3::before{content:"";display:inline-block;width:10px;height:10px;background:var(--y);margin-right:8px;vertical-align:1px}
+.d p{font-size:15px}
+.rec{font-weight:700}
+table{border-collapse:collapse;width:100%;margin-top:18px;font-size:15px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--ln);vertical-align:top}
+th{font-size:13px;color:var(--sl);font-weight:500}
+td.r,th.r{text-align:right}
+tr.tot td{font-weight:800;border-bottom:0}
+ul.k{margin:12px 0 0;padding-left:20px;max-width:75ch}
+ul.k li{margin-bottom:8px}
+.note{font-size:13px;color:var(--sl);margin-top:14px}
+@media(max-width:760px){.top{grid-template-columns:1fr}.flow>li{grid-template-columns:44px minmax(0,1fr)}.m{grid-column:2;padding-top:0}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--ln)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--sl)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band">
+<div class="in">
+<div class="top">
+<div>
+<h1>Reel format research pipeline</h1>
+<p class="lede">Search a niche's hashtags and keywords, keep searching until 30 creators under 20k followers qualify, and find which reel format gets the most 20× comment hits. Every data call goes through treg. Indian reach comes from how the prompts are written, not from a filter.</p>
+</div>
+<div class="slab"><b>≈ $0.50–0.80</b><span>treg cost per run of one niche, for 30 creators and about 450 reels</span><small>About $0.10–0.20 to re-run a niche, since creators and transcripts are stored. Excludes AI format sorting on the Anthropic API.</small></div>
+</div>
+
+<ol class="flow" id="flow"></ol>
+<p class="note">Bars show each step's share of the treg cost per run. Counts are estimates from test calls; your niche will differ.</p>
+</div>
+</section>
+
+<section class="band pn">
+<div class="in">
+<h2>Decided</h2>
+<div class="grid" id="dec"></div>
+<h2 style="margin-top:36px">Still open</h2>
+<div class="grid" id="open"></div>
+</div>
+</section>
+
+<section class="band">
+<div class="in">
+<h2>Cost per run</h2>
+<p>Prices are what treg charged in test calls on 12 Dec 2026. Reel counts assume about 35 creators checked and 30 kept, each posting about 15 reels in the 30-day window.</p>
+<table class="stack">
+<thead><tr><th>Step</th><th>treg tool</th><th class="r">Calls</th><th class="r">Per call</th><th class="r">Cost</th></tr></thead>
+<tbody id="cost"></tbody>
+</table>
+
+<h2 style="margin-top:40px">How the cost stays low</h2>
+<ul class="k" id="levers"></ul>
+</div>
+</section>
+
+<section class="band pn">
+<div class="in">
+<h2>What stays from the original plan</h2>
+<ul class="k" id="kept"></ul>
+</div>
+</section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const steps=[
+ {t:'Inputs',d:'Keywords and hashtags for the niche, written so results lean Indian: Hinglish phrasing, Indian places and brands.',tool:'Settings: 150 reels to start, 30 creators, 20k follower cap, 20× and at least 20 comments for a hit',o:'',cost:0,cls:'free'},
+ {t:'Search reels',d:'Run every keyword through reel search and every hashtag through hashtag search. Pool the results and remove duplicate reels.',tool:'<code>treg.instagram.search.reels</code> (22 reels a call) and <code>treg.instagram.hashtag.posts</code>',o:'≈ 7–20 calls → 150+ reels',cost:.025,tags:[['loop','Under 30 qualified? Fetch the next search page and continue']]},
+ {t:'Unique creators',d:'Take the accounts behind the pooled reels, in search order. Search already gives views, comments, captions and each creator’s user ID, so this step is free.',tool:'No call',o:'creator queue',cost:0,cls:'free',tags:[['','Creators checked in past runs skip the profile call']]},
+ {t:'Followers under 20k',d:'Fetch each creator’s profile in queue order. Creators at 20k or more are dropped.',tool:'<code>treg.instagram.user.profile</code> ($0.00084–0.001)',o:'≈ 45–90 profiles',cost:.07},
+ {t:'Pull 30-day reels and qualify',d:'All reels posted 33 to 3 days before the run, paging back only until the window ends. A creator qualifies with at least 3 reels in the window. Stop at 30 qualified.',tool:'<code>tikhub…fetch-user-reels</code> by user ID (12 reels a call, $0.001)',o:'≈ 70 calls → 30 creators, 450 reels',cost:.07,tags:[['','Same source for every creator']]},
+ {t:'Transcripts, skipping song-only reels',d:'Skip a reel only when its audio is a licensed song (not a sound effect) that plays for at least 90% of the video and the video is 60 seconds or shorter. Reels over 2 minutes are also skipped and sorted from caption and length, because both cheap transcript tools stop at 120 seconds and the long-video ones cost 25–50× more. Everything else is transcribed, including speech over a song. Each run also transcribes a 10% sample of skipped reels, and if more than 1 in 5 has speech, the rest are transcribed too. In the test, 4 of 12 reels would be skipped.',tool:'<code>anyapi.instagram.media_transcript</code> ($0.0012–0.002), with a $0.003 cost cap',o:'≈ 300 transcripts',cost:.48,cls:'hot',tags:[['','Never paid for twice']]},
+ {t:'Sort into formats',d:'AI assigns each reel a format from transcript, caption, duration and audio, using the shared, growing format list. It gets the song title too, so it can tell song lyrics in a transcript from the creator speaking.',tool:'Claude Haiku on the Anthropic API, batched',o:'1 format per reel',cost:0,tags:[['','Format kept across runs']]},
+ {t:'Score each format per creator',d:'Median comments per format. A hit has at least 20× that median and at least 20 comments. Formats with fewer than 3 reels are skipped.',tool:'No call',o:'hit rate per format',cost:0,cls:'free'},
+ {t:'Result',d:'Each creator’s best format and hit rate, the count of creators per best format, and the format that wins for the most creators.',tool:'Saved as a run snapshot',o:'winning format',cost:0,cls:'free'}
+];
+const total=steps.reduce((a,s)=>a+s.cost,0);
+document.getElementById('flow').innerHTML=steps.map((s,i)=>`<li class="${s.cls||''}"><div class="n">${i}</div><div class="c"><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p><div class="tool">${s.tool}</div>${s.tags&&s.tags.length?`<div class="tags">${s.tags.map(([k,v])=>`<span class="tag ${k}">${esc(v)}</span>`).join('')}</div>`:''}</div><div class="m">${s.o?`<b>${esc(s.o)}</b>`:''}${s.cost?`<div class="bar"><i style="width:${Math.round(s.cost/total*100)}%"></i></div><em>≈ $${s.cost.toFixed(2)} · ${Math.round(s.cost/total*100)}% of cost</em>`:`<em style="font-style:normal;font-size:13px;color:var(--sl)">${i&&!s.tool.startsWith('Claude')?'free':i?'Anthropic API':''}</em>`}</div></li>`).join('');
+
+const dec=[
+ ['No Indian-origin filter','Prompts and hashtags are written to bring up mostly Indian creators. The pipeline doesn’t check origin, so there is no AI Indian check.'],
+ ['Comment-bait reels count like any other','“Comment ‘link’” reels are scored with everything else.'],
+ ['A hit needs at least 20 comments','On top of 20× the format’s median. This stops a median of 0 from making every reel a hit.'],
+ ['Keep searching until 30 qualify','Search pages keep coming until 30 creators are under 20k with at least 3 reels in the window. A safety cap of 1,000 reels stops a run that can’t find them.']
+];
+const open=[
+ ['Creators with no hit','With 10–20 reels each, many creators will have no 20× hit in any format. Suggested: list them as “no hit”, leave them out of the winner count and report how many.'],
+ ['Check the song-only skip','In the first local test, transcribe about 30 reels the rule would skip and count how many have speech, such as a voiceover over a full-length song. If it’s more than a few, raise the bar or drop the skip.'],
+ ['Free transcripts, outside treg','The reel data includes each video’s file link. Transcribing it with Whisper on your own machine would make transcripts free and bring a run to about $0.15–0.20, but it breaks the treg-only rule and needs a Hindi and Hinglish quality check.']
+];
+const card=([h,a])=>`<div class="d"><h3>${esc(h)}</h3><p>${esc(a)}</p></div>`;
+document.getElementById('dec').innerHTML=dec.map(card).join('');
+document.getElementById('open').innerHTML=open.map(card).join('');
+
+const cost=[
+ ['Search','search.reels, hashtag.posts','7–20','$0.0015–0.0019','$0.01–0.04'],
+ ['Profiles','user.profile','45–90','$0.00084–0.001','$0.04–0.09'],
+ ['Reel lists','tikhub user reels','≈ 70','$0.001','$0.07'],
+ ['Transcripts','anyapi media_transcript','≈ 300','$0.0012–0.002','$0.36–0.60'],
+ ['Format sorting','Anthropic API, not treg','—','—','to price'],
+];
+document.getElementById('cost').innerHTML=cost.map(r=>`<tr>${r.map((c,i)=>`<td class="${i>1?'r':''}">${esc(c)}</td>`).join('')}</tr>`).join('')+`<tr class="tot"><td>Total on treg</td><td></td><td></td><td></td><td class="r">≈ $0.50–0.80</td></tr>`;
+
+const levers=[
+ 'Skip transcripts for song-only reels: a licensed song (not a sound effect) covering at least 90% of a video of 60 seconds or less. About a third of reels in the test, and transcripts are the biggest cost. A 10% sample of skipped reels is still transcribed each run as a check.',
+ 'A creator only counts once their reel list shows at least 3 reels in the window, so no transcripts are bought for creators who can’t be scored.',
+ 'Use the user ID that search returns, so the cheapest full reel list (TikHub, $0.001 for 12 reels) needs no extra lookup. crawl4ai’s $0.0009 list was rejected: it has no dates, captions or durations.',
+ 'Page back through a creator’s reels only until the 33-day window ends.',
+ 'Never pay twice. Creators, profiles, reels, transcripts and formats are stored, so a re-run pays mainly for search and new reels. Repeat lookups on treg cost 10% of the price.',
+ 'Set a cost cap on every call. The transcript tool can fall back to a source costing up to $0.036.'
+];
+document.getElementById('levers').innerHTML=levers.map(l=>`<li>${esc(l)}</li>`).join('');
+
+const kept=[
+ 'The 33-to-3-days window, so comment counts have time to settle.',
+ 'Seed format list (talking head, skit, POV, listicle, storytime, voiceover and so on) that the AI can extend; every creator is sorted against the same list.',
+ 'Tie-breaks for best format: more reels, then higher median comments.',
+ 'Storage: one row per creator and per reel ever, a shared format list, one row per run, and per-run snapshots of results.',
+ 'Build order: local test in ig-creator-research with a local database, then ig_research_ tables in the Wavelength Postgres, a backend endpoint to start a run, and a Streamlit page.',
+ 'First local test should check: how many search pages it takes to reach 30 creators, transcript quality in Hindi and Hinglish, and that reel lists reach back the full 33 days.'
+];
+document.getElementById('kept').innerHTML=kept.map(l=>`<li>${esc(l)}</li>`).join('');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# The pipeline itself (run.py, resort.py) uses only the standard library plus the treg CLI.
+# Dashboard:
+streamlit>=1.50
+pandas>=2.2
+altair>=5
+# Optional: the Anthropic API backend for format sorting (otherwise `claude -p` is used)
+anthropic

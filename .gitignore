@@ -1,0 +1,12 @@
+# local data: scraped creator data, transcripts, run results
+data/
+runs/
+*.sqlite
+*.sqlite-*
+
+# environment and caches
+.venv/
+__pycache__/
+*.pyc
+.env
+.DS_Store

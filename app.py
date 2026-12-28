@@ -10,6 +10,7 @@ import sqlite3
 import sys
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -22,16 +23,32 @@ sys.path.insert(0, HERE)
 
 from igr import report  # noqa: E402
 from igr.pipeline import Run, Settings  # noqa: E402
-from igr.rules import best_format, score_creator, winners  # noqa: E402
+from igr.rules import best_format, latest_reels, score_creator, winners  # noqa: E402
 from igr.treg import TregError, balance  # noqa: E402
 
 DB_PATH = os.path.join(HERE, "data", "igr.sqlite")
 BAR = "#257de0"
 
+# Each keyword and hashtag gets its own creator target; there is no shared total any more.
+# A full run has no spend cap of its own: it can be large, so the cap is set by hand (see the estimate).
 PRESETS = {
-    "Quick test (about 2 min)": dict(target_creators=3, initial_reels=40, max_cost_usd=0.30),
-    "Full run (30 creators)": dict(target_creators=30, initial_reels=150, max_cost_usd=3.00),
+    "Quick test (1 creator per search)": dict(creators_per_query=1, initial_reels=40, max_cost_usd=0.50),
+    "Full run (30 creators per search)": dict(creators_per_query=30, initial_reels=150, max_cost_usd=0.0),
 }
+# Rough per-creator figures from runs 7 and 8 (Dec 2026): treg $0.016-0.043. Claude about $0.007 with Haiku;
+# Sonnet cost about 10x that on a 20-reel test batch (24 Dec 2026).
+# About 1.5 minutes of run time per qualified creator.
+TREG_PER_CREATOR = (0.016, 0.043)
+AI_PER_CREATOR = 0.07
+MIN_PER_CREATOR = 1.5
+
+
+def estimate(n_searches: int, per_search: int) -> str:
+    n = n_searches * per_search
+    lo, hi = (n * x for x in TREG_PER_CREATOR)
+    return (f"{n_searches} searches × {per_search} creators = up to {n:,} creators (fewer if creators overlap "
+            f"or a search runs out). Roughly ${lo:,.0f}–{hi:,.0f} in treg credit plus about "
+            f"${n * AI_PER_CREATOR:,.0f} of Claude, and about {n * MIN_PER_CREATOR / 60:,.0f} hours.")
 
 st.set_page_config(page_title="Reel format research", layout="wide")
 
@@ -46,6 +63,7 @@ class Job:
     run_id: int | None = None
     started: float = field(default_factory=time.time)
     done: bool = False
+    run: Run | None = None
 
     def log(self, msg: str):
         self.lines.append(f"{datetime.now():%H:%M:%S}  {msg}")
@@ -55,7 +73,7 @@ class Job:
 
     def _go(self):
         try:
-            run = Run(self.settings, log=self.log)
+            run = self.run = Run(self.settings, log=self.log)
             self.run_id = run.run_id
             self.summary = run.execute()
             report.write(run.db, self.summary, os.path.join(HERE, "runs"))
@@ -63,11 +81,18 @@ class Job:
             self.error = f"{type(e).__name__}: {e}"
             self.log(f"Failed: {self.error}")
         finally:
+            self.settings.treg_token = None     # the key isn't needed any more
             self.done = True
 
 
+@st.cache_resource
+def _current() -> dict:
+    """The latest run started from this dashboard. Shared by all tabs, so a page refresh doesn't lose it."""
+    return {}
+
+
 def job() -> Job | None:
-    return st.session_state.get("job")
+    return _current().get("job")
 
 
 # --------------------------------------------------------------------------- data
@@ -85,13 +110,29 @@ def df(sql, args=()):
             return pd.DataFrame()
 
 
+def last_queries(kind: str, default: str) -> str:
+    """The keywords or hashtags of the last run started here, so a restart doesn't lose them."""
+    try:
+        with open(os.path.join(HERE, "data", f"last_{kind}.txt")) as f:
+            return f.read().strip("\n") or default
+    except OSError:
+        return default
+
+
+def save_queries(kw: str, ht: str):
+    for kind, text in (("keywords", kw), ("hashtags", ht)):
+        with open(os.path.join(HERE, "data", f"last_{kind}.txt"), "w") as f:
+            f.write(text.strip("\n") + "\n")
+
+
 def runs_table():
     return df("""SELECT run_id, started_at, finished_at, status, inputs_json, treg_cost_usd, ai_cost_usd, summary_json
                  FROM ig_research_runs ORDER BY run_id DESC""")
 
 
-def rescore(run_id: int, window: tuple[int, int], multiple: float, min_comments: int, min_reels: int):
-    """Best format per creator from stored reels: free, no API calls."""
+def rescore(run_id: int, window: tuple[int, int], multiple: float, min_comments: int, min_reels: int,
+            per_creator: int | None = None, key: str = "format", min_good: float = 0.0):
+    """Best format (or delivery) per creator from stored reels: free, no API calls."""
     creators = df("""SELECT rc.username, rc.user_id, rc.followers, rc.reels_in_window
                      FROM ig_research_run_creators rc WHERE rc.run_id=? AND rc.status='qualified'
                      ORDER BY rc.queue_rank""", (run_id,))
@@ -99,10 +140,12 @@ def rescore(run_id: int, window: tuple[int, int], multiple: float, min_comments:
                   ON rc.user_id=r.user_id AND rc.run_id=? AND rc.status='qualified'
                   WHERE r.taken_at BETWEEN ? AND ?""", (run_id, *window))
     reels = reels.astype(object).where(pd.notna(reels), None)    # NaN would count as a format
-    rows, scores_rows, best_by = [], [], {}
+    rows, scores_rows, best_by, kept = [], [], {}, []
     for c in creators.itertuples():
-        rs = reels[reels.user_id == c.user_id].to_dict("records")
-        scores = score_creator(rs, multiple=multiple, min_hit_comments=min_comments, min_reels=min_reels)
+        rs = latest_reels(reels[reels.user_id == c.user_id].to_dict("records"), per_creator)
+        kept += rs
+        scores = score_creator(rs, multiple=multiple, min_hit_comments=min_comments, min_reels=min_reels, key=key,
+                              min_good_share=min_good)
         b = best_format(scores)
         best_by[c.username] = b.format if b else None
         rows.append({
@@ -118,7 +161,10 @@ def rescore(run_id: int, window: tuple[int, int], multiple: float, min_comments:
                                 "Median comments": s.median_comments, "Hit needs": s.threshold,
                                 "Hits": s.hits, "Hit rate": s.hit_rate, "Best": b is s})
     top, counts = winners(best_by)
-    return pd.DataFrame(rows), pd.DataFrame(scores_rows), top, counts, reels
+    reels = pd.DataFrame(kept, columns=reels.columns)
+    ccols = ["Creator", "Followers", "Reels", "Best format", "Hits", "Hit rate", "Median comments"]
+    scols = ["Creator", "Format", "Reels", "Median comments", "Hit needs", "Hits", "Hit rate", "Best"]
+    return pd.DataFrame(rows, columns=ccols), pd.DataFrame(scores_rows, columns=scols), top, counts, reels
 
 
 # --------------------------------------------------------------------------- sidebar
@@ -126,10 +172,10 @@ with st.sidebar:
     st.header("treg key")
     key = st.text_input("Key for this session", type="password", key="treg_key",
                         help="Kept in this browser session only; never saved to disk or the database. "
-                             "Leave empty to use the treg CLI's own login.")
+                             "Leave empty to use the key in the project's .env file, or else the treg CLI's own login.")
     if st.button("Check key and balance", width="stretch"):
         try:
-            st.session_state["balance"] = (balance(key or None), "this key" if key else "CLI login")
+            st.session_state["balance"] = (balance(key or None), "this key" if key else (".env key" if os.environ.get("TREG_TOKEN") else "CLI login"))
         except TregError as e:
             st.session_state["balance"] = None
             st.error(f"treg refused: {e.detail}")
@@ -149,62 +195,113 @@ with tab_run:
 
     with st.form("run"):
         c1, c2 = st.columns(2)
-        kw = c1.text_area("Keywords, one per line", "skincare routine india\nskincare hindi", height=120)
-        ht = c2.text_area("Hashtags, one per line", "skincareindia", height=120)
+        kw = c1.text_area("Keywords, one per line", last_queries("keywords", "skincare routine india\nskincare hindi"),
+                          height=120)
+        ht = c2.text_area("Hashtags, one per line", last_queries("hashtags", "skincareindia"), height=120)
         preset = st.radio("Size", list(PRESETS), horizontal=True)
         with st.expander("Settings"):
             d = Settings()
             a1, a2, a3 = st.columns(3)
             max_followers = a1.number_input("Follower cap", 1000, 1_000_000, d.max_followers, step=1000)
-            hit_multiple = a2.number_input("Hit = comments ≥ this × median", 1.0, 100.0, float(d.hit_multiple), step=1.0)
-            min_hit = a3.number_input("…and at least this many comments", 0, 10_000, d.min_hit_comments)
+            min_hit = a2.number_input("Hit = at least this many comments", 0, 100_000, d.min_hit_comments, step=50)
+            hit_multiple = a3.number_input("…and at least this × the format's median (0 = off)", 0.0, 100.0,
+                                           float(d.hit_multiple), step=1.0)
             b1, b2, b3 = st.columns(3)
-            win_from = b1.number_input("Reels posted from (days ago)", 2, 365, d.window_start_days)
-            win_to = b2.number_input("…to (days ago)", 0, 364, d.window_end_days)
-            song_skip = b3.checkbox("Skip transcripts for song-only reels", d.song_skip)
+            win_from = b1.number_input("Reels posted from (days ago)", 2, 365, d.window_start_days,
+                                       help="Nothing older than this is used. 60 = about 2 months.")
+            win_to = b2.number_input("…to (days ago)", 0, 364, d.window_end_days,
+                                     help="The newest days are left out so comment counts can settle.")
+            per_creator = b3.number_input("Latest reels per creator", 3, 200, d.reels_per_creator,
+                                          help="Only each creator's most recent reels in the window are used.")
+            w1, w2, _ = st.columns(3)
+            woman_cam = w1.checkbox("Only women", d.woman_on_camera,
+                                    help="Claude looks at the covers of each creator's 5 newest reels. She passes "
+                                         "when a woman is the main person in at least 2. Whether she talks is "
+                                         "checked from transcripts, not covers. Uses your Claude login, no treg cost.")
+            th_share = w2.number_input("…and at least this share of talking-head reels (0 = off)", 0.0, 1.0,
+                                       float(d.min_talking_head_share), step=0.1,
+                                       help="First her 5 newest reels are transcribed: she must speak (20+ words) "
+                                            "in at least 2, or she is dropped before the rest of her reels are "
+                                            "bought (about $0.015 a creator). Then, from the labels of all her "
+                                            "reels, at least this share must be talking head. Creators who fail "
+                                            "either are replaced by the next ones. 0 = both off.")
+            song_skip = st.checkbox("Skip transcripts for song-only reels", d.song_skip)
             o1, o2, o3 = st.columns(3)
-            creators_override = o1.number_input("Creators (0 = use size)", 0, 200, 0)
-            cost_override = o2.number_input("Spend cap in USD (0 = use size)", 0.0, 20.0, 0.0, step=0.5)
+            per_search_override = o1.number_input(
+                "Creators per keyword/hashtag (0 = use size)", 0, 200, 0,
+                help="Each keyword and hashtag needs this many qualified creators of its own. A creator counts "
+                     "for every search she showed up in. Searches that run out of results stop short.")
+            cost_override = o2.number_input("Spend cap in USD (0 = use size)", 0.0, 500.0, 0.0, step=1.0,
+                                            help="The run stops when treg spend reaches this. A full run has "
+                                                 "no cap of its own, so set one here.")
             classifier = o3.selectbox("AI for formats", ["auto", "cli", "api"])
         go = st.form_submit_button("Start run", type="primary", disabled=running)
 
     if go:
+        save_queries(kw, ht)
         keywords = [x.strip() for x in kw.splitlines() if x.strip()]
         hashtags = [x.strip().lstrip("#") for x in ht.splitlines() if x.strip()]
         if not keywords and not hashtags:
             st.error("Add at least one keyword or hashtag.")
         elif win_to >= win_from:
             st.error("The window's start must be further back than its end.")
+        elif not cost_override and not PRESETS[preset]["max_cost_usd"]:
+            per = int(per_search_override) or PRESETS[preset]["creators_per_query"]
+            st.error(estimate(len(keywords) + len(hashtags), per) + " Set a spend cap under Settings to start.")
         else:
             p = dict(PRESETS[preset])
-            if creators_override:
-                p["target_creators"] = int(creators_override)
+            if per_search_override:
+                p["creators_per_query"] = int(per_search_override)
             if cost_override:
                 p["max_cost_usd"] = float(cost_override)
             s = Settings(keywords=keywords, hashtags=hashtags, max_followers=int(max_followers),
                          hit_multiple=float(hit_multiple), min_hit_comments=int(min_hit),
-                         window_start_days=int(win_from), window_end_days=int(win_to), song_skip=song_skip,
+                         min_good_share=0.0,
+                         woman_on_camera=bool(woman_cam), min_talking_head_share=float(th_share),
+                         window_start_days=int(win_from), window_end_days=int(win_to),
+                         reels_per_creator=int(per_creator), song_skip=song_skip,
                          classifier=classifier, db_path=DB_PATH, treg_token=key or None, **p)
-            st.session_state["job"] = Job(s)
-            st.session_state["job"].start()
-            st.rerun()
+            if job() and not job().done:        # started meanwhile from another tab
+                st.error("A run is already going. Stop it or wait for it to finish.")
+            else:
+                _current()["job"] = Job(s)
+                job().start()
+                st.rerun()
 
     @st.fragment(run_every=1.0)
     def progress():
         j = job()
         if not j:
-            st.info("Pick keywords and hashtags, then start a run. The quick test checks 3 creators and costs "
-                    "under $0.10; a full run is about $0.50–0.80.")
+            st.info("Pick keywords and hashtags, then start a run. Each keyword and hashtag gets its own "
+                    "creators: the quick test finds 1 per search (capped at $0.50), a full run 30 per search. "
+                    "A full run needs a spend cap under Settings; starting without one shows its cost estimate. "
+                    "Comments are not read or sorted.")
             return
+        if j.done and running:
+            st.rerun()                          # the whole page, so Start run is enabled again
         elapsed = int(time.time() - j.started)
         if not j.done:
-            st.write(f"**Running** · {elapsed // 60}:{elapsed % 60:02d}")
+            stopping = bool(j.run and j.run.stopped)
+            skipping = bool(j.run and j.run._skip_sort.is_set())
+            p1, p2 = st.columns([3, 1])
+            p1.write(f"**{'Stopping' if stopping else 'Running'}** · {elapsed // 60}:{elapsed % 60:02d}")
+            if stopping:
+                p1.caption("Finishing the current step, then scoring." if skipping else
+                           "No more searching. Sorting and scoring the creators found so far.")
+            if p2.button("Skip sorting" if stopping else "Stop run", key="stop_run", width="stretch",
+                         disabled=not j.run or skipping,
+                         help="Score only the reels already sorted into formats." if stopping else
+                              "Stops searching and spending treg credit. The creators found so far are still "
+                              "sorted and scored."):
+                j.run.request_stop()
+                st.rerun(scope="fragment")
         elif j.error:
             st.error(f"Run failed: {j.error}")
         else:
             s = j.summary or {}
             win = ", ".join(s.get("winning_formats") or []) or "no format had a hit"
-            st.success(f"Run {j.run_id} finished in {s.get('seconds', elapsed)}s: winning format **{win}**. "
+            how = "stopped after" if s.get("status") == "stopped" else "finished in"
+            st.success(f"Run {j.run_id} {how} {s.get('seconds', elapsed)}s: winning format **{win}**. "
                        f"treg ${s.get('treg_cost_usd', 0):.3f}, AI ${s.get('ai_cost_usd', 0):.4f}. "
                        "Open the Results tab.")
         st.code("\n".join(j.lines[-40:]) or "starting…", language=None)
@@ -229,19 +326,31 @@ with tab_results:
     inputs = json.loads(r.inputs_json or "{}")
     window = tuple(df("SELECT window_start, window_end FROM ig_research_runs WHERE run_id=?", (r.run_id,)).iloc[0])
 
+    d = Settings()
     st.caption("Change the hit rule to re-score this run from stored data. No API calls, no cost.")
-    s1, s2, s3 = st.columns(3)
-    mult = s1.number_input("Hit = comments ≥ this × median", 1.0, 100.0,
-                           float(inputs.get("hit_multiple", 20)), step=1.0, key=f"m{r.run_id}")
-    minc = s2.number_input("…and at least", 0, 10_000, int(inputs.get("min_hit_comments", 20)), key=f"c{r.run_id}")
-    minr = s3.number_input("Reels needed in a format", 2, 20, int(inputs.get("min_reels", 3)), key=f"r{r.run_id}")
+    s1, s2, s3, s4 = st.columns(4)
+    minc = s1.number_input("Hit = at least this many comments", 0, 100_000,
+                           int(inputs.get("min_hit_comments", d.min_hit_comments)), step=50, key=f"c{r.run_id}")
+    mult = s2.number_input("…and ≥ this × median (0 = off)", 0.0, 100.0,
+                           float(inputs.get("hit_multiple", d.hit_multiple)), step=1.0, key=f"m{r.run_id}")
+    minr = s3.number_input("Reels needed in a format", 2, 20, int(inputs.get("min_reels", d.min_reels)), key=f"r{r.run_id}")
+    by = s4.radio("Score by", ["Format", "Delivery"], horizontal=True, key=f"b{r.run_id}",
+                  help="Format: what the reel is (a life-lessons list, a hot take…). Delivery: how it is shot "
+                       "(talking head, voiceover…).")
+    score_key = by.lower()
 
-    creators, scores, top, counts, reels = rescore(r.run_id, window, mult, minc, minr)
+    creators, scores, top, counts, reels = rescore(r.run_id, window, mult, minc, minr,
+                                                   inputs.get("reels_per_creator"), score_key, 0.0)
     n_q, n_nohit = len(creators), int((creators["Best format"] == "no hit").sum()) if len(creators) else 0
 
     st.header(f"Winning format: {', '.join(top)}" if top else "No winning format: no creator had a hit")
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Creators qualified", f"{n_q} / {inputs.get('target_creators', '?')}")
+    per_q = inputs.get("creators_per_query") or 0
+    n_searches = len(inputs.get("keywords") or []) + len(inputs.get("hashtags") or [])
+    k1.metric("Creators qualified",
+              f"{n_q} / {per_q} per search" if per_q else f"{n_q} / {inputs.get('target_creators', '?')}",
+              help=f"Target: {per_q} for each of {n_searches} searches; a creator counts for every search she "
+                   "showed up in." if per_q else "Older run: one shared target for all searches.")
     k2.metric("Creators with no hit", n_nohit)
     k3.metric("Reels scored", len(reels))
     k4.metric("Cost", f"${(r.treg_cost_usd or 0) + (r.ai_cost_usd or 0):.3f}",
@@ -249,7 +358,7 @@ with tab_results:
 
     # ---- format buckets: every format the reels were sorted into
     if len(reels):
-        rb = pd.DataFrame({"Format": reels["format"].fillna("unsorted").replace("", "unsorted"),
+        rb = pd.DataFrame({"Format": reels[score_key].fillna("unsorted").replace("", "unsorted"),
                            "user_id": reels["user_id"],
                            "comments": pd.to_numeric(reels["comments"], errors="coerce")})
         buckets = rb.groupby("Format").agg(Reels=("user_id", "size"), Creators=("user_id", "nunique"),
@@ -288,6 +397,45 @@ with tab_results:
         st.subheader("Creators per best format")
         st.altair_chart((bars + labels).properties(height=h), width="stretch")
 
+    # ---- best formats by search: which keyword or hashtag found each creator, and what wins for her
+    st.subheader(f"Best {by.lower()}s by search")
+    st.caption("Each creator counts under every keyword or hashtag whose search results she showed up in. Her best "
+               f"{by.lower()} comes from her own latest reels, not from the reels in that search. Searches that "
+               "found no qualified creator are listed too.")
+    best_of = {str(u).rstrip("/").rsplit("/", 1)[-1].lower(): f
+               for u, f in zip(creators["Creator"], creators["Best format"])}
+    found = df("""SELECT query, query_type, COUNT(*) AS reels, GROUP_CONCAT(DISTINCT lower(username)) AS users
+                  FROM ig_research_discovery WHERE run_id=? GROUP BY query, query_type""", (r.run_id,))
+    seen = {(x.query_type, x.query) for x in found.itertuples()}
+    rows_q = []
+    for x in found.itertuples():
+        mine = [best_of[u] for u in (x.users or "").split(",") if u in best_of]
+        wins = Counter(f for f in mine if f != "no hit")
+        rows_q.append({"Search": ("#" if x.query_type == "hashtag" else "") + x.query,
+                       "Type": x.query_type, "Reels found": int(x.reels), "Qualified creators": len(mine),
+                       "Target": per_q or None,
+                       "Creators with a hit": sum(wins.values()),
+                       f"Top {by.lower()}": ", ".join(f for f, n in wins.most_common() if n == max(wins.values()))
+                       if wins else "",
+                       f"Best {by.lower()} counts": " · ".join(f"{f} {n}" for f, n in wins.most_common())})
+    for kind, key in (("keyword", "keywords"), ("hashtag", "hashtags")):
+        for q in inputs.get(key) or []:
+            if (kind, q) not in seen:
+                rows_q.append({"Search": ("#" if kind == "hashtag" else "") + q, "Type": kind, "Reels found": 0,
+                               "Qualified creators": 0, "Target": per_q or None, "Creators with a hit": 0,
+                               f"Top {by.lower()}": "", f"Best {by.lower()} counts": ""})
+    by_q = pd.DataFrame(rows_q)
+    if by_q.empty:
+        st.caption("No search results were stored for this run.")
+    else:
+        show = st.radio("Show", ["All", "Hashtags", "Keywords"], horizontal=True, key=f"q{r.run_id}")
+        if show != "All":
+            by_q = by_q[by_q["Type"] == show[:-1].lower()]
+        st.dataframe(by_q.sort_values(["Creators with a hit", "Qualified creators", "Reels found"],
+                                      ascending=False),
+                     hide_index=True, width="stretch",
+                     column_config={f"Best {by.lower()} counts": st.column_config.TextColumn(width="large")})
+
     st.subheader("Each creator")
     st.dataframe(creators.sort_values(["Hit rate", "Reels"], ascending=False), hide_index=True,
                  width="stretch",
@@ -309,11 +457,11 @@ with tab_results:
                 Creator=reels.user_id.map(dict(zip(
                     df("SELECT user_id, username FROM ig_research_creators").user_id,
                     df("SELECT user_id, username FROM ig_research_creators").username))),
-            )[["Creator", "Reel", "Posted", "views", "likes", "comments", "duration", "audio_title",
-               "transcript_status", "format", "format_reason", "transcript", "caption"]]
+            )[["Creator", "Reel", "Posted", "views", "likes", "comments", "duration", "content_pattern", "format", "delivery", "format_reason", "audio_title", "transcript_status", "transcript", "caption"]]
             st.dataframe(rv.sort_values(["Creator", "Posted"]), hide_index=True, width="stretch",
                          column_config={"Reel": st.column_config.LinkColumn(display_text="open"),
                                         "duration": st.column_config.NumberColumn("seconds", format="%d"),
+                                        "content_pattern": st.column_config.TextColumn("what it is", width="medium"),
                                         "format_reason": st.column_config.TextColumn("why this format", width="large")})
 
     with st.expander("How creators were picked"):

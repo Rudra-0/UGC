@@ -31,11 +31,14 @@ class Treg:
     token: str | None = None          # a treg key for this run only; falls back to the CLI's login
     spent_micro: int = 0
     calls: int = 0
+    stop: threading.Event = field(default_factory=threading.Event, repr=False)   # set = make no more calls
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def call(self, endpoint: str, *, data: dict | None = None, query: dict | None = None,
              headers: dict | None = None, retries: int = 2) -> dict:
         """Return the provider's body. Raises TregError on a non-2xx answer."""
+        if self.stop.is_set():
+            raise BudgetExceeded("run stopped by user")
         with self._lock:
             if self.spent_micro / 1e6 >= self.max_cost_usd:
                 raise BudgetExceeded(f"run budget ${self.max_cost_usd:.2f} reached")
@@ -73,7 +76,7 @@ class Treg:
             self._log(endpoint, status, cost, meta.get("call_id"))
             if 200 <= status < 300:
                 return env.get("result") or {}
-            if status in RETRY_STATUSES and attempt < retries:
+            if status in RETRY_STATUSES and attempt < retries and not self.stop.is_set():
                 time.sleep(2 * (attempt + 1))
                 continue
             raise TregError(endpoint, status, env.get("result"))

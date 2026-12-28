@@ -68,9 +68,9 @@ ul.k li{margin-bottom:8px}
 <div class="top">
 <div>
 <h1>Reel format research pipeline</h1>
-<p class="lede">Search a niche's hashtags and keywords, keep searching until 30 creators under 20k followers qualify, and find which reel format gets the most 20× comment hits. Every data call goes through treg. Indian reach comes from how the prompts are written, not from a filter.</p>
+<p class="lede">Search a niche's hashtags and keywords, keep searching until 30 creators under 20k followers qualify, and find which reel format gets the most hits: reels with 150+ comments. An optional check, off by default, also needs a share of them to ask for the link, the app or a guide, or be real conversation. Every data call goes through treg. Indian reach comes from how the prompts are written, not from a filter.</p>
 </div>
-<div class="slab"><b>≈ $0.50–0.80</b><span>treg cost per run of one niche, for 30 creators and about 450 reels</span><small>About $0.10–0.20 to re-run a niche, since creators and transcripts are stored. Excludes AI format sorting on the Anthropic API.</small></div>
+<div class="slab"><b>≈ $0.80–1.40</b><span>treg cost per run of one niche, for 30 creators and about 600–900 reels</span><small>About $0.10–0.20 to re-run a niche, since creators and transcripts are stored. Excludes AI format sorting on the Anthropic API.</small></div>
 </div>
 
 <ol class="flow" id="flow"></ol>
@@ -90,7 +90,7 @@ ul.k li{margin-bottom:8px}
 <section class="band">
 <div class="in">
 <h2>Cost per run</h2>
-<p>Prices are what treg charged in test calls on 12 Dec 2026. Reel counts assume about 35 creators checked and 30 kept, each posting about 15 reels in the 30-day window.</p>
+<p>Prices are what treg charged in test calls on 12 Dec 2026. Reel counts assume about 35 creators checked and 30 kept, each with up to 30 reels from the last 2 months.</p>
 <table class="stack">
 <thead><tr><th>Step</th><th>treg tool</th><th class="r">Calls</th><th class="r">Per call</th><th class="r">Cost</th></tr></thead>
 <tbody id="cost"></tbody>
@@ -112,14 +112,15 @@ ul.k li{margin-bottom:8px}
 {
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const steps=[
- {t:'Inputs',d:'Keywords and hashtags for the niche, written so results lean Indian: Hinglish phrasing, Indian places and brands.',tool:'Settings: 150 reels to start, 30 creators, 20k follower cap, 20× and at least 20 comments for a hit',o:'',cost:0,cls:'free'},
+ {t:'Inputs',d:'Keywords and hashtags for the niche, written so results lean Indian: Hinglish phrasing, Indian places and brands.',tool:'Settings: 150 reels to start, 30 creators, 20k follower cap, latest 30 reels from the last 2 months, 150+ comments for a hit, women talking on camera only',o:'',cost:0,cls:'free'},
  {t:'Search reels',d:'Run every keyword through reel search and every hashtag through hashtag search. Pool the results and remove duplicate reels.',tool:'<code>treg.instagram.search.reels</code> (22 reels a call) and <code>treg.instagram.hashtag.posts</code>',o:'≈ 7–20 calls → 150+ reels',cost:.025,tags:[['loop','Under 30 qualified? Fetch the next search page and continue']]},
  {t:'Unique creators',d:'Take the accounts behind the pooled reels, in search order. Search already gives views, comments, captions and each creator’s user ID, so this step is free.',tool:'No call',o:'creator queue',cost:0,cls:'free',tags:[['','Creators checked in past runs skip the profile call']]},
  {t:'Followers under 20k',d:'Fetch each creator’s profile in queue order. Creators at 20k or more are dropped.',tool:'<code>treg.instagram.user.profile</code> ($0.00084–0.001)',o:'≈ 45–90 profiles',cost:.07},
- {t:'Pull 30-day reels and qualify',d:'All reels posted 33 to 3 days before the run, paging back only until the window ends. A creator qualifies with at least 3 reels in the window. Stop at 30 qualified.',tool:'<code>tikhub…fetch-user-reels</code> by user ID (12 reels a call, $0.001)',o:'≈ 70 calls → 30 creators, 450 reels',cost:.07,tags:[['','Same source for every creator']]},
- {t:'Transcripts, skipping song-only reels',d:'Skip a reel only when its audio is a licensed song (not a sound effect) that plays for at least 90% of the video and the video is 60 seconds or shorter. Reels over 2 minutes are also skipped and sorted from caption and length, because both cheap transcript tools stop at 120 seconds and the long-video ones cost 25–50× more. Everything else is transcribed, including speech over a song. Each run also transcribes a 10% sample of skipped reels, and if more than 1 in 5 has speech, the rest are transcribed too. In the test, 4 of 12 reels would be skipped.',tool:'<code>anyapi.instagram.media_transcript</code> ($0.0012–0.002), with a $0.003 cost cap',o:'≈ 300 transcripts',cost:.48,cls:'hot',tags:[['','Never paid for twice']]},
- {t:'Sort into formats',d:'AI assigns each reel a format from transcript, caption, duration and audio, using the shared, growing format list. It gets the song title too, so it can tell song lyrics in a transcript from the creator speaking.',tool:'Claude Haiku on the Anthropic API, batched',o:'1 format per reel',cost:0,tags:[['','Format kept across runs']]},
- {t:'Score each format per creator',d:'Median comments per format. A hit has at least 20× that median and at least 20 comments. Formats with fewer than 3 reels are skipped.',tool:'No call',o:'hit rate per format',cost:0,cls:'free'},
+ {t:'Pull recent reels and qualify',d:'Each creator’s latest 30 reels posted 60 to 3 days before the run, paging back only until 30 are found or the window ends. A daily poster is covered by about a month; nothing older than 2 months is used. A creator qualifies with at least 3 reels, if Claude sees a woman talking in at least 2 of her 5 newest reel covers, and later if 50%+ of her reels are labelled talking head; those who fail are replaced. Stop at 30.',tool:'<code>tikhub…fetch-user-reels</code> by user ID (12 reels a call, $0.001)',o:'≈ 100 calls → 30 creators, 600–900 reels',cost:.10,tags:[['','Same source for every creator']]},
+ {t:'Transcripts, skipping song-only reels',d:'Skip a reel only when its audio is a licensed song (not a sound effect) that plays for at least 90% of the video and the video is 60 seconds or shorter. Reels over 2 minutes are also skipped and sorted from caption and length, because both cheap transcript tools stop at 120 seconds and the long-video ones cost 25–50× more. Everything else is transcribed, including speech over a song. Each run also transcribes a 10% sample of skipped reels, and if more than 1 in 5 has speech, the rest are transcribed too. In the test, 4 of 12 reels would be skipped.',tool:'<code>anyapi.instagram.media_transcript</code> ($0.0012–0.002), with a $0.003 cost cap',o:'≈ 400–600 transcripts',cost:.80,cls:'hot',tags:[['','Never paid for twice']]},
+ {t:'Label each reel',d:'AI reads the full caption and transcript and gives each reel three labels: what it is in the reel’s own words (“list: 5 things I learned before turning 25”), its format from a shared list of 27 content structures (life-lessons list, tips list, signs/flags list, hot take, storytime, myth vs fact, Q&A reply, skit and so on) that grows when nothing fits, and its delivery (talking head, voiceover, acted, on-screen text…). It gets the song title too, so it can tell song lyrics from the creator speaking.',tool:'Claude Sonnet (Claude Code) or Haiku (API), batched',o:'3 labels per reel',cost:0,tags:[['','Format kept across runs']]},
+ {t:'Read and sort comments (optional, off by default)',d:'Reels with 150+ comments get about 45 top comments read. AI sorts each one: asking for the link or app, asking for a guide, real talk, or low effort (emojis, bare tags, “nice”). The creator’s own replies are left out.',tool:'<code>anyapi.instagram.post.comments</code> (about 22 comments a call, $0.0007–0.0015) and Claude',o:'good-comment share per reel',cost:.15},
+ {t:'Score each format per creator',d:'Hits per format: a hit is a reel with 150 or more comments. Formats with fewer than 3 reels are skipped. The dashboard can also score by delivery.',tool:'No call',o:'hit rate per format',cost:0,cls:'free'},
  {t:'Result',d:'Each creator’s best format and hit rate, the count of creators per best format, and the format that wins for the most creators.',tool:'Saved as a run snapshot',o:'winning format',cost:0,cls:'free'}
 ];
 const total=steps.reduce((a,s)=>a+s.cost,0);
@@ -128,11 +129,11 @@ document.getElementById('flow').innerHTML=steps.map((s,i)=>`<li class="${s.cls||
 const dec=[
  ['No Indian-origin filter','Prompts and hashtags are written to bring up mostly Indian creators. The pipeline doesn’t check origin, so there is no AI Indian check.'],
  ['Comment-bait reels count like any other','“Comment ‘link’” reels are scored with everything else.'],
- ['A hit needs at least 20 comments','On top of 20× the format’s median. This stops a median of 0 from making every reel a hit.'],
- ['Keep searching until 30 qualify','Search pages keep coming until 30 creators are under 20k with at least 3 reels in the window. A safety cap of 1,000 reels stops a run that can’t find them.']
+ ['A hit is 150+ comments','A fixed bar instead of 20× each format’s median, so a hit means the same thing for every creator. The median rule can still be switched on in Settings.'],
+ ['Keep searching until 30 qualify','Search pages keep coming until 30 creators are under 20k with at least 3 reels in the window. There is no cap on the search pool; the run’s spend cap stops a run that can’t find them.']
 ];
 const open=[
- ['Creators with no hit','With 10–20 reels each, many creators will have no 20× hit in any format. Suggested: list them as “no hit”, leave them out of the winner count and report how many.'],
+ ['Creators with no hit','With creators under 20k followers, many will have no reel with 200+ comments. Suggested: list them as “no hit”, leave them out of the winner count and report how many.'],
  ['Check the song-only skip','In the first local test, transcribe about 30 reels the rule would skip and count how many have speech, such as a voiceover over a full-length song. If it’s more than a few, raise the bar or drop the skip.'],
  ['Free transcripts, outside treg','The reel data includes each video’s file link. Transcribing it with Whisper on your own machine would make transcripts free and bring a run to about $0.15–0.20, but it breaks the treg-only rule and needs a Hindi and Hinglish quality check.']
 ];
@@ -143,29 +144,29 @@ document.getElementById('open').innerHTML=open.map(card).join('');
 const cost=[
  ['Search','search.reels, hashtag.posts','7–20','$0.0015–0.0019','$0.01–0.04'],
  ['Profiles','user.profile','45–90','$0.00084–0.001','$0.04–0.09'],
- ['Reel lists','tikhub user reels','≈ 70','$0.001','$0.07'],
- ['Transcripts','anyapi media_transcript','≈ 300','$0.0012–0.002','$0.36–0.60'],
+ ['Reel lists','tikhub user reels','≈ 100','$0.001','$0.10'],
+ ['Transcripts','anyapi media_transcript','≈ 400–600','$0.0012–0.002','$0.50–1.20'],
  ['Format sorting','Anthropic API, not treg','—','—','to price'],
 ];
-document.getElementById('cost').innerHTML=cost.map(r=>`<tr>${r.map((c,i)=>`<td class="${i>1?'r':''}">${esc(c)}</td>`).join('')}</tr>`).join('')+`<tr class="tot"><td>Total on treg</td><td></td><td></td><td></td><td class="r">≈ $0.50–0.80</td></tr>`;
+document.getElementById('cost').innerHTML=cost.map(r=>`<tr>${r.map((c,i)=>`<td class="${i>1?'r':''}">${esc(c)}</td>`).join('')}</tr>`).join('')+`<tr class="tot"><td>Total on treg</td><td></td><td></td><td></td><td class="r">≈ $0.80–1.40</td></tr>`;
 
 const levers=[
  'Skip transcripts for song-only reels: a licensed song (not a sound effect) covering at least 90% of a video of 60 seconds or less. About a third of reels in the test, and transcripts are the biggest cost. A 10% sample of skipped reels is still transcribed each run as a check.',
  'A creator only counts once their reel list shows at least 3 reels in the window, so no transcripts are bought for creators who can’t be scored.',
  'Use the user ID that search returns, so the cheapest full reel list (TikHub, $0.001 for 12 reels) needs no extra lookup. crawl4ai’s $0.0009 list was rejected: it has no dates, captions or durations.',
- 'Page back through a creator’s reels only until the 33-day window ends.',
+ 'Page back through a creator’s reels only until 30 are found or the 2-month window ends.',
  'Never pay twice. Creators, profiles, reels, transcripts and formats are stored, so a re-run pays mainly for search and new reels. Repeat lookups on treg cost 10% of the price.',
  'Set a cost cap on every call. The transcript tool can fall back to a source costing up to $0.036.'
 ];
 document.getElementById('levers').innerHTML=levers.map(l=>`<li>${esc(l)}</li>`).join('');
 
 const kept=[
- 'The 33-to-3-days window, so comment counts have time to settle.',
- 'Seed format list (talking head, skit, POV, listicle, storytime, voiceover and so on) that the AI can extend; every creator is sorted against the same list.',
+ 'Leaving out the last 3 days, so comment counts have time to settle.',
+ 'A seed format list the AI can extend; every creator is sorted against the same list.',
  'Tie-breaks for best format: more reels, then higher median comments.',
  'Storage: one row per creator and per reel ever, a shared format list, one row per run, and per-run snapshots of results.',
  'Build order: local test in ig-creator-research with a local database, then ig_research_ tables in the Wavelength Postgres, a backend endpoint to start a run, and a Streamlit page.',
- 'First local test should check: how many search pages it takes to reach 30 creators, transcript quality in Hindi and Hinglish, and that reel lists reach back the full 33 days.'
+ 'First local test should check: how many search pages it takes to reach 30 creators, transcript quality in Hindi and Hinglish, and that reel lists reach back far enough for 30 reels.'
 ];
 document.getElementById('kept').innerHTML=kept.map(l=>`<li>${esc(l)}</li>`).join('');
 }
